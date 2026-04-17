@@ -587,15 +587,17 @@
     c.setOption(opt);
   }
 
-  // Amount tier — paired bars (count vs volume)
+  // Amount tier — paired bars (count vs volume) with % labels
   function chartTiers() {
     const c = mount('chart-tiers');
     if (!c) return;
     const t = D.amount_tiers;
+    const totalCount = t.reduce((a, b) => a + b.count, 0);
+    const totalVolume = t.reduce((a, b) => a + b.volume, 0);
     const opt = {
       ...baseOpts(),
       legend: { ...baseOpts().legend, data: ['Transactions', 'Volume ($)'] },
-      grid: { left: 60, right: 60, top: 30, bottom: 36, containLabel: true },
+      grid: { left: 60, right: 60, top: 36, bottom: 36, containLabel: true },
       xAxis: { ...baseOpts().xAxis, data: t.map(x => x.label) },
       yAxis: [
         {
@@ -614,10 +616,12 @@
         ...baseOpts().tooltip,
         formatter: (params) => {
           const tier = t.find(x => x.label === params[0].name);
+          const cPct = (tier.count / totalCount * 100).toFixed(1);
+          const vPct = (tier.volume / totalVolume * 100).toFixed(1);
           return `<div style="font-weight:600;margin-bottom:4px">${tier.label} tier</div>
-            ${fmtCount(tier.count)} txns<br/>
-            Volume: ${fmtMoney(tier.volume)}<br/>
-            Fee %: ${tier.fee_pct.toFixed(2)}%`;
+            <span style="color:${C.text3}">Transactions:</span> ${fmtCount(tier.count)} <b>(${cPct}%)</b><br/>
+            <span style="color:${C.text3}">Volume:</span> ${fmtMoney(tier.volume)} <b>(${vPct}%)</b><br/>
+            <span style="color:${C.text3}">Fee:</span> ${tier.fee_pct.toFixed(2)}%`;
         },
       },
       series: [
@@ -625,15 +629,78 @@
           name: 'Transactions',
           type: 'bar', yAxisIndex: 0, barWidth: '32%',
           itemStyle: { color: C.accent, borderRadius: [4, 4, 0, 0] },
+          label: {
+            show: true, position: 'top', color: C.accent, fontFamily: FONT, fontSize: 11, fontWeight: 600,
+            formatter: p => (p.value / totalCount * 100).toFixed(1) + '%',
+          },
           data: t.map(x => x.count),
         },
         {
           name: 'Volume ($)',
           type: 'bar', yAxisIndex: 1, barWidth: '32%',
           itemStyle: { color: C.green, borderRadius: [4, 4, 0, 0] },
+          label: {
+            show: true, position: 'top', color: C.green, fontFamily: FONT, fontSize: 11, fontWeight: 600,
+            formatter: p => (p.value / totalVolume * 100).toFixed(1) + '%',
+          },
           data: t.map(x => x.volume),
         },
       ],
+    };
+    c.setOption(opt);
+  }
+
+  // Tier share — single horizontal stacked bar showing % distribution
+  function chartTierShare() {
+    const c = mount('chart-tier-share');
+    if (!c) return;
+    const t = D.amount_tiers;
+    const totalCount = t.reduce((a, b) => a + b.count, 0);
+    const totalVolume = t.reduce((a, b) => a + b.volume, 0);
+    const palette = ['#dcd9ff', '#b7b3ff', '#8b85ff', '#635bff', '#4f46e5', '#312e81'];
+    // Two rows: by transactions, by volume
+    const seriesByTxn = t.map((x, i) => ({
+      name: x.label,
+      type: 'bar', stack: 'mix', barWidth: 28,
+      itemStyle: { color: palette[i % palette.length] },
+      label: {
+        show: true, color: '#fff', fontFamily: FONT, fontSize: 11, fontWeight: 600,
+        formatter: (p) => {
+          const v = p.data;
+          const pct = v / (p.dataIndex === 0 ? totalCount : totalVolume) * 100;
+          return pct >= 4 ? `${x.label} ${pct.toFixed(1)}%` : '';
+        },
+      },
+      data: [x.count, x.volume],
+    }));
+    const opt = {
+      ...baseOpts(),
+      grid: { left: 110, right: 30, top: 16, bottom: 24, containLabel: true },
+      tooltip: {
+        ...baseOpts().tooltip,
+        trigger: 'item',
+        formatter: (p) => {
+          const total = p.dataIndex === 0 ? totalCount : totalVolume;
+          const pct = (p.value / total * 100).toFixed(2);
+          const label = p.dataIndex === 0 ? 'transactions' : 'of volume';
+          const display = p.dataIndex === 0 ? fmtCount(p.value) : fmtMoney(p.value);
+          return `<div style="font-weight:600;margin-bottom:2px">${p.seriesName} tier</div>
+            ${display} <b>(${pct}%)</b> ${label}`;
+        },
+      },
+      legend: {
+        ...baseOpts().legend,
+        bottom: 0, top: 'auto',
+        data: t.map(x => x.label),
+      },
+      xAxis: { type: 'value', show: false, max: 'dataMax' },
+      yAxis: {
+        type: 'category',
+        data: ['By # transactions', 'By $ volume'],
+        axisLine: { show: false }, axisTick: { show: false },
+        axisLabel: { color: C.text2, fontFamily: FONT, fontSize: 12, fontWeight: 500 },
+      },
+      series: seriesByTxn,
     };
     c.setOption(opt);
   }
@@ -795,6 +862,7 @@
     chartRefundTiming();
     chartDayHour();
     chartTiers();
+    chartTierShare();
     chartTierMix();
     chartFeePct();
     setupNav();
